@@ -1,0 +1,132 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'ElastiCache Redis Stack for E-Commerce Data Pipeline'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+
+  Prefix:
+    Type: String
+    Default: ecommerce
+
+  VPCId:
+    Type: String
+    Description: VPC ID from VPC stack
+
+  PrivateSubnetIds:
+    Type: CommaDelimitedList
+    Description: Private subnet IDs from VPC stack
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, prod]
+
+Resources:
+  ElastiCacheSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for ElastiCache Redis
+      VpcId: !Ref VPCId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          CidrIp: 10.0.0.0/16
+          Description: Redis from VPC
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub ${Prefix}-elasticache-sg-${Environment}
+
+  ElastiCacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: Subnet group for ElastiCache
+      SubnetIds: !Ref PrivateSubnetIds
+      Tags:
+        - Key: Name
+          Value: !Sub ${Prefix}-elasticache-subnet-${Environment}
+
+  RedisParameterGroup:
+    Type: AWS::ElastiCache::ParameterGroup
+    Properties:
+      Description: Redis parameter group
+      Family: redis7
+      Parameters:
+        maxmemory-policy: allkeys-lru
+
+  RedisReplicationGroup:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupDescription: ElastiCache Redis for E-Commerce
+      ReplicationGroupId: !Sub ${Prefix}-redis-${Environment}
+      Engine: redis
+      EngineVersion: '7.0'
+      CacheNodeType: cache.r6g.large
+      NumCacheClusters: !If [IsProduction, 2, 1]
+      Port: 6379
+      CacheSubnetGroupName: !Ref ElastiCacheSubnetGroup
+      SecurityGroupIds:
+        - !Ref ElastiCacheSecurityGroup
+      AtRestEncryptionEnabled: true
+      TransitEncryptionEnabled: true
+      AuthTokenEnabled: true
+      AutomaticFailoverEnabled: !If [IsProduction, true, false]
+      MultiAZEnabled: !If [IsProduction, true, false]
+      SnapshotRetentionLimit: 7
+      SnapshotWindow: '03:00-05:00'
+      MaintenanceWindow: 'mon:05:00-mon:07:00'
+      AutoMinorVersionUpgrade: true
+      ApplyImmediately: false
+      Tags:
+        - Key: Name
+          Value: !Sub ${Prefix}-redis-${Environment}
+
+  CloudWatchLogGroupSlow:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/elasticache/${Prefix}/redis/slow-log-${Environment}
+      RetentionInDays: 7
+
+  CloudWatchLogGroupEngine:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/elasticache/${Prefix}/redis/engine-log-${Environment}
+      RetentionInDays: 7
+
+Outputs:
+  RedisPrimaryEndpoint:
+    Description: Redis primary endpoint
+    Value: !GetAtt RedisReplicationGroup.PrimaryEndPoint.Address
+    Export:
+      Name: !Sub ${AWS::StackName}-Redis-Primary-Endpoint
+
+  RedisReaderEndpoint:
+    Description: Redis reader endpoint
+    Value: !GetAtt RedisReplicationGroup.ReaderEndPoint.Address
+    Export:
+      Name: !Sub ${AWS::StackName}-Redis-Reader-Endpoint
+
+  RedisPort:
+    Description: Redis port
+    Value: !GetAtt RedisReplicationGroup.RedisEndpoint.Port
+    Export:
+      Name: !Sub ${AWS::StackName}-Redis-Port
+
+  RedisSecurityGroupId:
+    Description: ElastiCache Security Group ID
+    Value: !Ref ElastiCacheSecurityGroup
+    Export:
+      Name: !Sub ${AWS::StackName}-Redis-SG-ID
+
+  RedisReplicationGroupId:
+    Description: Redis Replication Group ID
+    Value: !Ref RedisReplicationGroup
+    Export:
+      Name: !Sub ${AWS::StackName}-Redis-Group-ID

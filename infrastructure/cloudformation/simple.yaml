@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Simple S3 and DynamoDB Stack for LocalStack Testing'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+
+  Prefix:
+    Type: String
+    Default: ecommerce
+
+Resources:
+  RawDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${Prefix}-raw-data-${Environment}
+
+  ProcessedDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${Prefix}-processed-data-${Environment}
+
+  PipelineStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${Prefix}-pipeline-state-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  FraudResultsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${Prefix}-fraud-results-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: transaction_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: transaction_id
+          KeyType: HASH
+
+Outputs:
+  RawDataBucketName:
+    Value: !Ref RawDataBucket
+  ProcessedDataBucketName:
+    Value: !Ref ProcessedDataBucket
+  PipelineStateTableName:
+    Value: !Ref PipelineStateTable
+  FraudResultsTableName:
+    Value: !Ref FraudResultsTable

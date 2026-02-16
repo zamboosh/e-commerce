@@ -1,0 +1,140 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'E-Commerce Data Pipeline - Main Stack (Orchestrates all nested stacks)'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Environment name
+
+  Prefix:
+    Type: String
+    Default: ecommerce
+    Description: Resource prefix
+
+  DBUsername:
+    Type: String
+    Default: admin
+    Description: RDS master username
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: RDS master password
+    MinLength: 8
+
+  ContainerImage:
+    Type: String
+    Default: amazon/amazon-ecs-sample:latest
+    Description: ECS container image
+
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: ACM certificate ARN for HTTPS (optional)
+
+Resources:
+  VPCStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: vpc.yaml
+      Parameters:
+        Environment: !Ref Environment
+        Prefix: !Ref Prefix
+
+  RDSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: VPCStack
+    Properties:
+      TemplateURL: rds.yaml
+      Parameters:
+        Environment: !Ref Environment
+        Prefix: !Ref Prefix
+        DBUsername: !Ref DBUsername
+        DBPassword: !Ref DBPassword
+        DBSubnetGroupName: !GetAtt VPCStack.Outputs.DBSubnetGroupName
+        VPCSecurityGroupId: !GetAtt VPCStack.Outputs.DefaultSecurityGroupId
+
+  ElastiCacheStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: VPCStack
+    Properties:
+      TemplateURL: elasticache.yaml
+      Parameters:
+        Environment: !Ref Environment
+        Prefix: !Ref Prefix
+        VPCId: !GetAtt VPCStack.Outputs.VPCId
+        PrivateSubnetIds: !GetAtt VPCStack.Outputs.PrivateSubnetIds
+
+  ALBStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: VPCStack
+    Properties:
+      TemplateURL: alb.yaml
+      Parameters:
+        Environment: !Ref Environment
+        Prefix: !Ref Prefix
+        VPCId: !GetAtt VPCStack.Outputs.VPCId
+        PublicSubnetIds: !GetAtt VPCStack.Outputs.PublicSubnetIds
+        CertificateArn: !Ref CertificateArn
+
+  ECSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - VPCStack
+      - RDSStack
+      - ElastiCacheStack
+      - ALBStack
+    Properties:
+      TemplateURL: ecs.yaml
+      Parameters:
+        Environment: !Ref Environment
+        Prefix: !Ref Prefix
+        VPCId: !GetAtt VPCStack.Outputs.VPCId
+        PrivateSubnetIds: !GetAtt VPCStack.Outputs.PrivateSubnetIds
+        ALBSecurityGroupId: !GetAtt ALBStack.Outputs.ALBSecurityGroupId
+        ContainerImage: !Ref ContainerImage
+        DBEndpoint: !GetAtt RDSStack.Outputs.DBEndpoint
+        RedisEndpoint: !GetAtt ElastiCacheStack.Outputs.RedisPrimaryEndpoint
+        TargetGroupArn: !GetAtt ALBStack.Outputs.ALBTargetGroupArn
+
+Outputs:
+  VPCId:
+    Description: VPC ID
+    Value: !GetAtt VPCStack.Outputs.VPCId
+
+  VPCCidr:
+    Description: VPC CIDR
+    Value: !GetAtt VPCStack.Outputs.VPCCidr
+
+  PublicSubnetIds:
+    Description: Public Subnet IDs
+    Value: !GetAtt VPCStack.Outputs.PublicSubnetIds
+
+  PrivateSubnetIds:
+    Description: Private Subnet IDs
+    Value: !GetAtt VPCStack.Outputs.PrivateSubnetIds
+
+  DBEndpoint:
+    Description: Database Endpoint
+    Value: !GetAtt RDSStack.Outputs.DBEndpoint
+
+  RedisEndpoint:
+    Description: Redis Primary Endpoint
+    Value: !GetAtt ElastiCacheStack.Outputs.RedisPrimaryEndpoint
+
+  ALBDNSName:
+    Description: ALB DNS Name
+    Value: !GetAtt ALBStack.Outputs.ALBDNSName
+
+  ECSClusterName:
+    Description: ECS Cluster Name
+    Value: !GetAtt ECSStack.Outputs.ECSClusterName
+
+  ECSServiceName:
+    Description: ECS Service Name
+    Value: !GetAtt ECSStack.Outputs.ECSServiceName
